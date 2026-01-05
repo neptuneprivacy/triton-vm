@@ -16,6 +16,47 @@ corresponding [arithmetization](https://triton-vm.org/spec/arithmetization.html)
 really cool thing about Triton VM is its efficient _recursive_ verification of the STARKs produced
 when running Triton VM.
 
+## GPU Acceleration
+
+This fork of Triton VM includes CUDA GPU acceleration for significantly faster proof generation.
+
+### Pre-built Kernels
+
+Pre-compiled CUDA kernels (`.cubin` files) are included in the `built_kernels/` directory. These are ready to use and support NVIDIA GPUs with compute capability sm_100 (B200) or sm_89 (RTX 4090).
+
+### Rebuilding CUDA Kernels
+
+If you need to recompile the CUDA kernels for a different GPU architecture:
+
+1. Ensure you have the CUDA toolkit installed (nvcc)
+2. First run a release build to generate the required header file:
+   ```bash
+   cargo build --release
+   ```
+3. Edit `build_cuda_kernels.sh` and set `ARCH` to your target architecture (e.g., `sm_89` for RTX 4090, `sm_100` for B200)
+4. Run the build script:
+   ```bash
+   ./build_cuda_kernels.sh
+   ```
+
+The CUDA source files are located in `twenty-first-local/twenty-first/cuda/`.
+
+### Using This Fork in the Core/Composer
+
+To use this GPU-accelerated version of Triton VM, update the dependency in your `Cargo.toml` to point to this repository instead of the upstream crates.io version:
+
+```toml
+[dependencies]
+triton-vm = { git = "https://github.com/neptuneprivacy/triton-vm", branch = "master" }
+```
+
+Or if using a local path:
+
+```toml
+[dependencies]
+triton-vm = { path = "../path/to/triton-vm-public/triton-vm" }
+```
+
 ## Getting Started
 
 If you want to start writing programs for Triton VM, check out the
