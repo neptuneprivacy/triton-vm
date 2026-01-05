@@ -1,0 +1,154 @@
+[package]
+name = "twenty-first"
+version = "0.50.0"
+authors.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+description = "Collection of mathematics routines and cryptography for the twenty-first century."
+license.workspace = true
+homepage.workspace = true
+documentation.workspace = true
+repository.workspace = true
+readme.workspace = true
+
+keywords = ["polynomial", "merkle-tree", "post-quantum", "algebra", "tip5"]
+categories = ["cryptography", "mathematics"]
+
+[dev-dependencies]
+bincode = "1.3.3"
+blake3 = "1.5.5"
+test-strategy = "=0.4.2" # v0.4.2 produces clippy warnings; use v0.4.3 once released
+trybuild = "1.0"
+
+# dev deps for wasm32 target arch
+[target.'cfg(target_arch = "wasm32")'.dev-dependencies]
+criterion = { version = "0.6.0", default-features = false, features = ["html_reports"] }
+
+# dev deps for everything except wasm32 target arch
+[target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
+criterion = { version = "0.6", features = ["html_reports"] }
+proptest = { version = "1.7.0", default-features = false, features = ["std"] }
+proptest-arbitrary-interop = "0.1"
+
+[dev-dependencies.cargo-husky]
+version = "1"
+default-features = false
+features = ["user-hooks"]
+
+[features]
+default = ["gpu"]
+gpu = ["cudarc"]
+
+[build-dependencies]
+# Only build CUDA kernels when gpu feature is enabled
+
+[dependencies]
+aligned-vec = "0.5"
+arbitrary = { version = "1", features = ["derive"] }
+bfieldcodec_derive = "0.7"
+get-size2 = { version = "0.5", features = ["derive"] }
+hex = "0.4.3"
+itertools = "0.14"
+num-bigint = { version = "0.4", features = ["serde"] }
+num-traits = "0.2"
+phf = { version = "0.12", features = ["macros"] }
+rand = "0.9"
+rayon = "1.10"
+serde = { version = "1.0", features = ["derive"] }
+serde-big-array = "0"
+serde_derive = "1"
+serde_json = "1.0"
+sha3 = "^0.10.8"
+thiserror = "2.0"
+zeroize = { version = "1.8.1", features = ["derive"] }
+
+# GPU dependencies - enabled by default in optimized build
+cudarc = { version = "0.17.3", features = ["cuda-12040"], optional = true }
+
+# deps for wasm32 target arch
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+
+# convince getrandom to build for wasm target.
+# note that there is also a flag in .cargo/config.toml
+getrandom = { version = "0.3", features = ["wasm_js"] }
+wasm-bindgen = "=0.2.100"
+
+[lints]
+workspace = true
+
+[[bench]]
+name = "tip5"
+harness = false
+
+[[bench]]
+name = "ntt"
+harness = false
+
+[[bench]]
+name = "evaluation"
+harness = false
+
+[[bench]]
+name = "extrapolation"
+harness = false
+
+[[bench]]
+name = "coset_extrapolation"
+harness = false
+
+[[bench]]
+name = "poly_mod_reduce"
+harness = false
+
+[[bench]]
+name = "interpolation"
+harness = false
+
+[[bench]]
+name = "poly_clean_div"
+harness = false
+
+[[bench]]
+name = "poly_mul"
+harness = false
+
+[[bench]]
+name = "poly_scalar_mul"
+harness = false
+
+[[bench]]
+name = "poly_scale"
+harness = false
+
+[[bench]]
+name = "inverses"
+harness = false
+
+[[bench]]
+name = "merkle_tree"
+harness = false
+
+[[bench]]
+name = "merkle_tree_authenticate"
+harness = false
+
+[[bench]]
+name = "merkle_tree_auth_structure_size"
+harness = false
+
+[[bench]]
+name = "polynomial_coset"
+harness = false
+
+[[bench]]
+name = "various_muls"
+harness = false
+
+[[bench]]
+name = "zerofier"
+harness = false
+
+[[bench]]
+name = "formal_power_series_inverse"
+harness = false

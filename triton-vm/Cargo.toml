@@ -39,6 +39,9 @@ thiserror.workspace = true
 twenty-first.workspace = true
 unicode-width.workspace = true
 
+# GPU-related dependencies
+cudarc = { version = "0.17.3", features = ["cuda-12040"], optional = true }
+
 [dev-dependencies]
 assert2.workspace = true
 constraint-circuit.workspace = true
@@ -60,8 +63,9 @@ proc-macro2.workspace = true
 syn.workspace = true
 
 [features]
-default = ["no_profile"]
+default = ["gpu"] # GPU enabled by default for optimized builds
 no_profile = [] # see `profiler.rs` for an explanation of this seemingly backwards feature
+gpu = ["twenty-first/gpu", "dep:cudarc"]
 
 [lints]
 workspace = true

@@ -4,6 +4,7 @@ use std::ops::MulAssign;
 use num_traits::ConstOne;
 use num_traits::Zero;
 use rayon::prelude::*;
+use twenty_first::math::traits::FieldKind;
 use twenty_first::math::traits::FiniteField;
 use twenty_first::math::traits::PrimitiveRootOfUnity;
 use twenty_first::prelude::*;
@@ -116,10 +117,12 @@ impl ArithmeticDomain {
             + MulAssign<BFieldElement>
             + Mul<BFieldElement, Output = FF>
             + From<BFieldElement>
+            + FieldKind
             + 'static,
     {
         let (offset, length) = (self.offset, self.length);
-        let evaluate_from = |chunk| Polynomial::from(chunk).fast_coset_evaluate(offset, length);
+        let evaluate_from =
+            |chunk: &[FF]| Polynomial::from(chunk).fast_coset_evaluate(offset, length);
 
         // avoid `enumerate` to directly get index of the right type
         let mut indexed_chunks = (0..).zip(polynomial.coefficients().chunks(length));
@@ -153,7 +156,7 @@ impl ArithmeticDomain {
     /// [length](Self::len) of this domain.
     pub fn interpolate<FF>(&self, values: &[FF]) -> Polynomial<'static, FF>
     where
-        FF: FiniteField + MulAssign<BFieldElement> + Mul<BFieldElement, Output = FF>,
+        FF: FiniteField + MulAssign<BFieldElement> + FieldKind + Mul<BFieldElement, Output = FF>,
     {
         debug_assert_eq!(self.length, values.len()); // required by `fast_coset_interpolate`
 
@@ -178,6 +181,7 @@ impl ArithmeticDomain {
             + MulAssign<BFieldElement>
             + Mul<BFieldElement, Output = FF>
             + From<BFieldElement>
+            + FieldKind
             + 'static,
     {
         target_domain.evaluate(&self.interpolate(codeword))

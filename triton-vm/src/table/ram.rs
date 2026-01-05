@@ -80,10 +80,17 @@ impl TraceTable for RamTable {
 
         let all_ram_pointers = ram_table.column(MainColumn::RamPointer.main_index());
         let unique_ram_pointers = all_ram_pointers.iter().unique().copied().collect_vec();
+
+        profiler!(start "bezout_coefficient_polynomials_coefficients");
         let (bezout_0, bezout_1) =
             bezout_coefficient_polynomials_coefficients(&unique_ram_pointers);
+        profiler!(stop "bezout_coefficient_polynomials_coefficients");
 
-        make_ram_table_consistent(&mut ram_table, bezout_0, bezout_1)
+        profiler!(start "make_ram_table_consistent");
+        let ret = make_ram_table_consistent(&mut ram_table, bezout_0, bezout_1);
+        profiler!(stop "make_ram_table_consistent");
+
+        ret
     }
 
     fn pad(mut main_table: ArrayViewMut2<BFieldElement>, table_len: usize) {
@@ -190,18 +197,38 @@ pub fn bezout_coefficient_polynomials_coefficients(
     // coefficients in O(n·(log n)^2) time.
 
     debug_assert!(unique_roots.iter().all_unique());
+    profiler!(start "par_zerofier");
     let rp = Polynomial::par_zerofier(unique_roots);
+    profiler!(stop "par_zerofier");
+    
+    profiler!(start "formal_derivative");
     let fd = rp.formal_derivative();
+    profiler!(stop "formal_derivative");
+
+    profiler!(start "par_batch_evaluate");
     let fd_in_roots = fd.par_batch_evaluate(unique_roots);
+    profiler!(stop "par_batch_evaluate");
+
+    profiler!(start "batch_inversion");
     let b_in_roots = BFieldElement::batch_inversion(fd_in_roots);
+    profiler!(stop "batch_inversion");
+
+    profiler!(start "b par_interpolate");
     let b = Polynomial::par_interpolate(unique_roots, &b_in_roots);
+    profiler!(stop "b par_interpolate");
+
+    profiler!(start "a + one_minus_fd_b divide");
     let one_minus_fd_b = Polynomial::one() - fd.multiply(&b);
     let a = one_minus_fd_b.clean_divide(rp);
+    profiler!(stop "a + one_minus_fd_b divide");
 
+    profiler!(start "unique_roots resize");
     let mut coefficients_0 = a.into_coefficients();
     let mut coefficients_1 = b.into_coefficients();
     coefficients_0.resize(unique_roots.len(), BFieldElement::ZERO);
     coefficients_1.resize(unique_roots.len(), BFieldElement::ZERO);
+    profiler!(stop "unique_roots resize");
+
     (coefficients_0, coefficients_1)
 }
 

@@ -1,7 +1,7 @@
 # Ignore twenty-first, since this is most likely a symlink to a repository that
 # lives in a different repository. This may eventually become a git submodule
 # or similar.
-twenty-first
+#twenty-first
 
 ### mdBook ###
 specification/book

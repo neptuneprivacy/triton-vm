@@ -25,6 +25,12 @@ pub mod program;
 pub mod ram;
 pub mod u32;
 
+#[cfg(feature = "gpu")]
+pub mod gpu_quotient;
+
+#[cfg(feature = "gpu")]
+pub mod gpu_buffer;
+
 trait TraceTable: AIR {
     // a nicer design is in order
     type FillParam;

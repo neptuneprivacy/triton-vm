@@ -263,6 +263,8 @@ impl Prover {
         profiler!(stop "derive additional parameters");
 
         profiler!(start "main tables");
+        use std::time::Instant;
+        let tt = Instant::now();
         profiler!(start "create" ("gen"));
         let mut master_main_table = MasterMainTable::new(
             aet,
@@ -271,6 +273,7 @@ impl Prover {
             self.randomness_seed,
         );
         profiler!(stop "create");
+        eprintln!("create {:?}",tt.elapsed());
 
         profiler!(start "pad" ("gen"));
         master_main_table.pad();
@@ -497,6 +500,65 @@ impl Prover {
         );
         profiler!(stop "FRI");
 
+        // GPU Optimization: Extract revealed rows from GPU-resident buffers
+        // This avoids downloading the full 80GB LDE tables when we only need ~48KB
+        #[cfg(feature = "gpu")]
+        {
+            profiler!(start "extract revealed rows from GPU" [gpu]);
+            use twenty_first::math::ntt::gpu_ntt::get_gpu_context;
+
+            // Try to extract rows from GPU for main table
+            if let Some(gpu_buffer) = master_main_table.get_gpu_lde_buffer() {
+                if let Some(gpu_ctx) = get_gpu_context() {
+                    eprintln!("[Partial Row Download] Extracting {} rows from main table GPU buffer", revealed_current_row_indices.len());
+                    match gpu_ctx.extract_rows_from_gpu_bfield(
+                        gpu_buffer.device_buffer(),
+                        &revealed_current_row_indices,
+                        MasterMainTable::NUM_COLUMNS,
+                    ) {
+                        Ok(rows) => {
+                            // Store in cache for reveal_rows to use
+                            let mut cache = std::collections::HashMap::new();
+                            for (row_idx, row_data) in revealed_current_row_indices.iter().zip(rows) {
+                                cache.insert(*row_idx, row_data);
+                            }
+                            let _ = master_main_table.revealed_rows_cache.set(cache);
+                            eprintln!("[Partial Row Download] Successfully cached {} main table rows from GPU", revealed_current_row_indices.len());
+                        }
+                        Err(e) => {
+                            eprintln!("[Warning] Failed to extract rows from GPU main table: {}. Will fall back to CPU.", e);
+                        }
+                    }
+                }
+            }
+
+            // Try to extract rows from GPU for aux table
+            if let Some(gpu_buffer) = master_aux_table.get_gpu_lde_buffer() {
+                if let Some(gpu_ctx) = get_gpu_context() {
+                    eprintln!("[Partial Row Download] Extracting {} rows from aux table GPU buffer", revealed_current_row_indices.len());
+                    match gpu_ctx.extract_rows_from_gpu_xfield(
+                        gpu_buffer.device_buffer(),
+                        &revealed_current_row_indices,
+                        MasterAuxTable::NUM_COLUMNS,
+                    ) {
+                        Ok(rows) => {
+                            // Store in cache for reveal_rows to use
+                            let mut cache = std::collections::HashMap::new();
+                            for (row_idx, row_data) in revealed_current_row_indices.iter().zip(rows) {
+                                cache.insert(*row_idx, row_data);
+                            }
+                            let _ = master_aux_table.revealed_rows_cache.set(cache);
+                            eprintln!("[Partial Row Download] Successfully cached {} aux table rows from GPU", revealed_current_row_indices.len());
+                        }
+                        Err(e) => {
+                            eprintln!("[Warning] Failed to extract rows from GPU aux table: {}. Will fall back to CPU.", e);
+                        }
+                    }
+                }
+            }
+            profiler!(stop "extract revealed rows from GPU");
+        }
+
         profiler!(start "open trace leafs");
         // Open leafs of zipped codewords at indicated positions
         let main_row_err = |row: Vec<_>| ProvingError::TableRowConversionError {
@@ -603,7 +665,7 @@ impl Prover {
             );
         };
 
-        profiler!(start "quotient calculation (cached)" ("CC"));
+        profiler!(start "quotient calculation (cached)" ("CC") [multi-gpu]);
         let quotient_codeword = all_quotients_combined(
             main_quotient_domain_codewords,
             aux_quotient_domain_codewords,
@@ -611,18 +673,57 @@ impl Prover {
             quotient_domain,
             challenges,
             quotient_combination_weights,
+            #[cfg(feature = "gpu")]
+            main_table.get_gpu_lde_buffer(),
+            #[cfg(feature = "gpu")]
+            aux_table.get_gpu_lde_buffer(),
         );
         let quotient_codeword = Array1::from(quotient_codeword);
         assert_eq!(quotient_domain.len(), quotient_codeword.len());
         profiler!(stop "quotient calculation (cached)");
 
-        profiler!(start "quotient LDE" ("LDE"));
-        let quotient_segment_polynomials =
-            Self::interpolate_quotient_segments(quotient_codeword, quotient_domain);
+        profiler!(start "quotient LDE" ("LDE") [multi-gpu]);
 
-        let fri_domain = main_table.domains().fri;
-        let fri_domain_quotient_segment_codewords =
-            Self::fri_domain_segment_polynomials(quotient_segment_polynomials.view(), fri_domain);
+        #[cfg(feature = "gpu")]
+        let use_gpu_lde = twenty_first::math::ntt::gpu_ntt::get_gpu_context().is_some();
+        #[cfg(not(feature = "gpu"))]
+        let use_gpu_lde = false;
+
+        let (fri_domain_quotient_segment_codewords, quotient_segment_polynomials) = if use_gpu_lde {
+            #[cfg(feature = "gpu")]
+            {
+                eprintln!("  [GPU Quotient LDE] Using GPU-accelerated FRI INTT and domain evaluation");
+                let fri_domain = main_table.domains().fri;
+
+                // GPU INTT + segment split (quotient domain has coset offset, using GPU coset INTT)
+                let quotient_segment_polynomials =
+                    Self::interpolate_quotient_segments(quotient_codeword, quotient_domain, true);
+
+                // GPU coset NTT for FRI domain
+                let fri_domain_quotient_segment_codewords = Self::fri_domain_segment_polynomials_gpu(
+                    quotient_segment_polynomials.view(),
+                    fri_domain,
+                ).expect("GPU FRI domain evaluation failed");
+
+                (fri_domain_quotient_segment_codewords, quotient_segment_polynomials)
+            }
+            #[cfg(not(feature = "gpu"))]
+            unreachable!()
+        } else {
+            #[cfg(feature = "gpu")]
+            let quotient_segment_polynomials =
+                Self::interpolate_quotient_segments(quotient_codeword, quotient_domain, false);
+            #[cfg(not(feature = "gpu"))]
+            let quotient_segment_polynomials =
+                Self::interpolate_quotient_segments(quotient_codeword, quotient_domain);
+
+            let fri_domain = main_table.domains().fri;
+            let fri_domain_quotient_segment_codewords =
+                Self::fri_domain_segment_polynomials(quotient_segment_polynomials.view(), fri_domain);
+
+            (fri_domain_quotient_segment_codewords, quotient_segment_polynomials)
+        };
+
         profiler!(stop "quotient LDE");
 
         (
@@ -808,6 +909,10 @@ impl Prover {
                 working_domain,
                 challenges,
                 quotient_combination_weights,
+                #[cfg(feature = "gpu")]
+                None,  // JIT path doesn't have cached GPU buffers
+                #[cfg(feature = "gpu")]
+                None,
             );
             Array1::from(all_quotients).move_into(quotient_column);
             profiler!(stop "AIR evaluation");
@@ -1057,8 +1162,37 @@ impl Prover {
     fn interpolate_quotient_segments(
         quotient_codeword: Array1<XFieldElement>,
         quotient_domain: ArithmeticDomain,
+        #[cfg(feature = "gpu")]
+        use_gpu: bool,
     ) -> Array1<Polynomial<'static, XFieldElement>> {
+        #[cfg(feature = "gpu")]
+        let quotient_interpolation_poly = if use_gpu {
+            // GPU FRI INTT with fused unscaling
+            let gpu_ctx = twenty_first::math::ntt::gpu_ntt::get_gpu_context()
+                .expect("GPU context should be available");
+
+            let mut mut_values = quotient_codeword.to_vec();
+            let omega = BFieldElement::primitive_root_of_unity(mut_values.len() as u64).unwrap();
+            let twiddle_factors = twenty_first::math::ntt::twiddle_factors(
+                mut_values.len() as u32,
+                omega.inverse()
+            );
+
+            gpu_ctx.execute_fri_intt(
+                mut_values.as_mut_slice(),
+                quotient_domain.offset().inverse(),
+                &twiddle_factors
+            ).expect("GPU FRI INTT failed");
+
+            // Note: unscaling is fused in the kernel, no need for poly.scale()
+            Polynomial::new(mut_values)
+        } else {
+            quotient_domain.interpolate(&quotient_codeword.to_vec())
+        };
+
+        #[cfg(not(feature = "gpu"))]
         let quotient_interpolation_poly = quotient_domain.interpolate(&quotient_codeword.to_vec());
+
         let quotient_segments: [_; NUM_QUOTIENT_SEGMENTS] =
             Self::split_polynomial_into_segments(quotient_interpolation_poly);
         Array1::from(quotient_segments.to_vec())
@@ -1114,6 +1248,102 @@ impl Prover {
             fri_domain_codewords,
         )
         .unwrap()
+    }
+
+    #[cfg(feature = "gpu")]
+    fn interpolate_quotient_segments_gpu(
+        mut quotient_codeword: Vec<XFieldElement>,
+        quotient_domain: ArithmeticDomain,
+    ) -> Result<Array1<Polynomial<'static, XFieldElement>>, Box<dyn std::error::Error>> {
+        use twenty_first::math::ntt::gpu_ntt::get_gpu_context;
+        use twenty_first::math::ntt::twiddle_factors;
+
+        // Get GPU context
+        let gpu_ctx = get_gpu_context()
+            .ok_or("GPU context not initialized")?;
+
+        // Perform GPU INTT with fused unscaling to get polynomial coefficients
+        let domain_length = quotient_domain.len();
+        let n_inv = BFieldElement::from(domain_length as u64).inverse();
+
+        // Compute inverse twiddle factors (for INTT, use inverse of generator)
+        let root = quotient_domain.generator().inverse();
+        let twiddle_factors_inv = twiddle_factors(domain_length as u32, root);
+
+        // Create mutable slice for GPU operation
+        let data_ref = &mut quotient_codeword[..];
+        let mut data_arrays = vec![data_ref];
+
+        // GPU INTT with unscaling (quotient_codeword is now polynomial coefficients)
+        gpu_ctx.intt_xfield_fused_unscale(
+            &mut data_arrays,
+            &twiddle_factors_inv,
+            n_inv,
+            "Quotient Interpolation",
+        )?;
+
+        // Split polynomial into segments (CPU - just coefficient manipulation)
+        let quotient_interpolation_poly = Polynomial::new(quotient_codeword);
+        let quotient_segments: [_; NUM_QUOTIENT_SEGMENTS] =
+            Self::split_polynomial_into_segments(quotient_interpolation_poly);
+
+        Ok(Array1::from(quotient_segments.to_vec()))
+    }
+
+    #[cfg(feature = "gpu")]
+    fn fri_domain_segment_polynomials_gpu(
+        quotient_segment_polynomials: ArrayView1<Polynomial<XFieldElement>>,
+        fri_domain: ArithmeticDomain,
+    ) -> Result<Array2<XFieldElement>, Box<dyn std::error::Error>> {
+        use twenty_first::math::ntt::gpu_ntt::get_gpu_context;
+        use twenty_first::math::ntt::twiddle_factors;
+
+        // Get GPU context
+        let gpu_ctx = get_gpu_context()
+            .ok_or("GPU context not initialized")?;
+
+        let fri_length = fri_domain.len();
+        let offset = fri_domain.offset();
+
+        // Compute twiddle factors for coset NTT
+        let twiddle_facs = twiddle_factors(fri_length as u32, fri_domain.generator());
+
+        // Process each segment in parallel
+        let mut all_codewords: Vec<Vec<XFieldElement>> = quotient_segment_polynomials
+            .iter()
+            .map(|segment| {
+                // Pad polynomial coefficients to FRI domain length
+                let mut coeffs = segment.coefficients().to_vec();
+                coeffs.resize(fri_length, XFieldElement::ZERO);
+                coeffs
+            })
+            .collect();
+
+        // Create mutable references for GPU operation
+        let mut data_refs: Vec<&mut [XFieldElement]> = all_codewords
+            .iter_mut()
+            .map(|v| &mut v[..])
+            .collect();
+
+        // GPU coset NTT for all segments
+        gpu_ctx.ntt_xfield_fused_coset_unchunked(
+            &mut data_refs,
+            offset,
+            &twiddle_facs,
+            "FRI Domain Segment Evaluation",
+        )?;
+
+        // Flatten results into Array2 (column-major for FRI domain)
+        let fri_domain_codewords: Vec<_> = all_codewords
+            .into_iter()
+            .flat_map(|v| v)
+            .collect();
+
+        Array2::from_shape_vec(
+            [fri_length, NUM_QUOTIENT_SEGMENTS].f(),
+            fri_domain_codewords,
+        )
+        .map_err(|e| e.into())
     }
 
     /// Apply the [DEEP update](Stark::deep_update) to a polynomial in value

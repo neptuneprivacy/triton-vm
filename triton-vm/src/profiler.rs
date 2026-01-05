@@ -71,6 +71,24 @@ use unicode_width::UnicodeWidthStr;
 
 const ENV_VAR_PROFILER_LIVE_UPDATE: &str = "TVM_PROFILER_LIVE_UPDATE";
 
+/// Execution mode for a profiled task
+#[derive(Debug, Clone, Copy, Eq, PartialEq, Hash)]
+pub enum ExecutionMode {
+    Cpu,
+    Gpu,
+    MultiGpu,
+}
+
+impl ExecutionMode {
+    fn suffix(self) -> &'static str {
+        match self {
+            ExecutionMode::Cpu => "",
+            ExecutionMode::Gpu => " (gpu)",
+            ExecutionMode::MultiGpu => " (multi-gpu)",
+        }
+    }
+}
+
 thread_local! {
     pub(crate) static PROFILER: RefCell<Option<VMPerformanceProfiler>> =
         const { RefCell::new(None) };
@@ -135,6 +153,9 @@ struct Task {
     /// tasks. For example, if the task is building a Merkle tree, then the
     /// category could be "hash".
     category: Option<String>,
+
+    /// The execution mode (CPU, GPU, or multi-GPU)
+    execution_mode: ExecutionMode,
 }
 
 /// Helps detect loops in order to aggregate runtimes of their [`Task`]s.
@@ -415,6 +436,7 @@ impl VMPerformanceProfiler {
                 ancestors,
                 weight,
                 younger_max_weight: Weight::LikeNothing,
+                execution_mode: task.execution_mode,
             });
         }
 
@@ -445,6 +467,7 @@ impl VMPerformanceProfiler {
         name: impl Into<String> + Clone,
         location: CodeLocation,
         category: Option<String>,
+        execution_mode: ExecutionMode,
     ) {
         let rss = resident_set_size();
         self.max_rss = std::cmp::max(self.max_rss, rss);
@@ -471,6 +494,7 @@ impl VMPerformanceProfiler {
             num_invocations: 0,
             total_duration: Duration::ZERO,
             category,
+            execution_mode,
         };
         let new_task = self.profile.entry(path.clone()).or_insert_with(new_task);
         new_task.start_time = Instant::now();
@@ -581,6 +605,7 @@ struct TaskReport {
     ancestors: Vec<usize>,
     weight: Weight,
     younger_max_weight: Weight,
+    execution_mode: ExecutionMode,
 }
 
 #[derive(Debug, Clone)]
@@ -710,7 +735,8 @@ impl Display for VMPerformanceProfile {
             let dash = "─".color(task.weight.color());
 
             let task_name_area = max_width - 2 * task.depth;
-            let task_name = task.name.color(task.weight.color());
+            let task_name_with_mode = format!("{}{}", task.name, task.execution_mode.suffix());
+            let task_name = task_name_with_mode.color(task.weight.color());
             let task_name = format!("{task_name:<task_name_area$}");
             let task_time = format!("{:<10}", Self::display_time_aligned(task.duration))
                 .color(task.weight.color());
@@ -843,23 +869,60 @@ fn resident_set_size() -> Option<u64> {
 /// ```no_compile
 /// # // The profiler macros are internal only and cannot be used in doc tests.
 /// use crate::profiler::profiler;
+/// use crate::profiler::ExecutionMode;
 /// crate::profiler::start("heavy lifting");
-/// profiler!(start "good job" ("compute")); // uses the category “compute”
+/// profiler!(start "good job" ("compute")); // uses the category "compute", CPU mode
+/// profiler!(start "gpu work" ("compute") [gpu]); // GPU mode
+/// profiler!(start "multi work" ("compute") [multi-gpu]); // multi-GPU mode
 /// for _ in 0..5 {
-///     profiler!(start "loop"); // category is optional
+///     profiler!(start "loop"); // category and mode are optional (defaults to CPU)
 ///     /* work hard */
 ///     profiler!(stop "loop"); // must match exactly
 /// }
-/// profiler!(stop "good job"); // category is inferred when stopping
+/// profiler!(stop "good job"); // category and mode are inferred when stopping
 /// let profile = crate::profiler::finish();
 /// ```
 macro_rules! profiler {
+    (start $task:literal ($category:literal) [gpu]) => {{
+        #[cfg(any(debug_assertions, not(feature = "no_profile")))]
+        $crate::profiler::PROFILER.with_borrow_mut(|profiler| {
+            if let Some(profiler) = profiler.as_mut() {
+                let here = $crate::profiler::here!();
+                profiler.start($task, here, Some($category.to_string()), $crate::profiler::ExecutionMode::Gpu);
+            }
+        })
+    }};
+    (start $task:literal ($category:literal) [multi-gpu]) => {{
+        #[cfg(any(debug_assertions, not(feature = "no_profile")))]
+        $crate::profiler::PROFILER.with_borrow_mut(|profiler| {
+            if let Some(profiler) = profiler.as_mut() {
+                let here = $crate::profiler::here!();
+                profiler.start($task, here, Some($category.to_string()), $crate::profiler::ExecutionMode::MultiGpu);
+            }
+        })
+    }};
     (start $task:literal ($category:literal)) => {{
         #[cfg(any(debug_assertions, not(feature = "no_profile")))]
         $crate::profiler::PROFILER.with_borrow_mut(|profiler| {
             if let Some(profiler) = profiler.as_mut() {
                 let here = $crate::profiler::here!();
-                profiler.start($task, here, Some($category.to_string()));
+                profiler.start($task, here, Some($category.to_string()), $crate::profiler::ExecutionMode::Cpu);
+            }
+        })
+    }};
+    (start $task:literal [gpu]) => {{
+        #[cfg(any(debug_assertions, not(feature = "no_profile")))]
+        $crate::profiler::PROFILER.with_borrow_mut(|profiler| {
+            if let Some(profiler) = profiler.as_mut() {
+                profiler.start($task, $crate::profiler::here!(), None, $crate::profiler::ExecutionMode::Gpu);
+            }
+        })
+    }};
+    (start $task:literal [multi-gpu]) => {{
+        #[cfg(any(debug_assertions, not(feature = "no_profile")))]
+        $crate::profiler::PROFILER.with_borrow_mut(|profiler| {
+            if let Some(profiler) = profiler.as_mut() {
+                profiler.start($task, $crate::profiler::here!(), None, $crate::profiler::ExecutionMode::MultiGpu);
             }
         })
     }};
@@ -867,7 +930,7 @@ macro_rules! profiler {
         #[cfg(any(debug_assertions, not(feature = "no_profile")))]
         $crate::profiler::PROFILER.with_borrow_mut(|profiler| {
             if let Some(profiler) = profiler.as_mut() {
-                profiler.start($task, $crate::profiler::here!(), None);
+                profiler.start($task, $crate::profiler::here!(), None, $crate::profiler::ExecutionMode::Cpu);
             }
         })
     }};

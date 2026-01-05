@@ -25,6 +25,7 @@ use crate::substitutions::AllSubstitutions;
 use crate::substitutions::Substitutions;
 
 pub mod codegen;
+pub mod cuda_backend;
 mod substitutions;
 
 #[derive(Debug, Clone)]
