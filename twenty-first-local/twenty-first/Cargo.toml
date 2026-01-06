@@ -47,7 +47,7 @@ gpu = ["cudarc"]
 aligned-vec = "0.5"
 arbitrary = { version = "1", features = ["derive"] }
 bfieldcodec_derive = "0.7"
-get-size2 = { version = "0.5", features = ["derive"] }
+get-size2 = { version = "0.7", features = ["derive"] }
 hex = "0.4.3"
 itertools = "0.14"
 num-bigint = { version = "0.4", features = ["serde"] }
@@ -72,7 +72,7 @@ cudarc = { version = "0.17.3", features = ["cuda-12040"], optional = true }
 # convince getrandom to build for wasm target.
 # note that there is also a flag in .cargo/config.toml
 getrandom = { version = "0.3", features = ["wasm_js"] }
-wasm-bindgen = "=0.2.100"
+wasm-bindgen = "^0.2.89"
 
 [lints]
 workspace = true

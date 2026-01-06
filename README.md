@@ -57,6 +57,47 @@ Or if using a local path:
 triton-vm = { path = "../path/to/triton-vm-public/triton-vm" }
 ```
 
+## Building xnt-core with this Triton VM
+
+Pre-built binaries are available in the `xnt-core-build/` directory.
+
+To build xnt-core (neptune-privacy) using this GPU-accelerated Triton VM from source:
+
+### Prerequisites
+
+- Rust toolchain (edition 2024, rustc 1.85+)
+- CUDA toolkit (for GPU acceleration)
+- CMake and C++ compiler
+
+### Build Instructions
+
+1. Clone xnt-core alongside this repository:
+   ```
+   /your-workspace/
+   ├── triton-vm/   (this repository)
+   └── xnt-core/
+   ```
+
+2. Add the following `[patch.crates-io]` section to xnt-core's `Cargo.toml`:
+   ```toml
+   [patch.crates-io]
+   triton-vm = { path = "../triton-vm/triton-vm" }
+   triton-air = { path = "../triton-vm/triton-air" }
+   triton-isa = { path = "../triton-vm/triton-isa" }
+   triton-constraint-builder = { path = "../triton-vm/triton-constraint-builder" }
+   triton-constraint-circuit = { path = "../triton-vm/triton-constraint-circuit" }
+   twenty-first = { path = "../triton-vm/twenty-first-local/twenty-first" }
+   bfieldcodec_derive = { path = "../triton-vm/twenty-first-local/bfieldcodec_derive" }
+   ```
+
+3. Build in release mode:
+   ```bash
+   cd xnt-core
+   CXXFLAGS="-Wno-unknown-pragmas" cargo build --release -p neptune-privacy
+   ```
+
+4. The binary will be at `target/release/xnt-core`
+
 ## Getting Started
 
 If you want to start writing programs for Triton VM, check out the

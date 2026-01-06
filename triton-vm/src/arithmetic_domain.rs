@@ -33,9 +33,9 @@ type Result<T> = std::result::Result<T, ArithmeticDomainError>;
 // Fields are private to uphold the invariant.
 #[derive(Debug, Copy, Clone, Eq, PartialEq)]
 pub struct ArithmeticDomain {
-    offset: BFieldElement,
-    generator: BFieldElement,
-    length: usize,
+    pub offset: BFieldElement,
+    pub generator: BFieldElement,
+    pub length: usize,
 }
 
 impl ArithmeticDomain {
