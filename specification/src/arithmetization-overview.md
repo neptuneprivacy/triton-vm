@@ -44,7 +44,7 @@ Before automatic degree lowering:
 | [U32Table](u32-table.md)                       |        1 |           15 |          22 |         2 |         12 |
 | [Grand Cross-Table Argument](table-linking.md) |        0 |            0 |           0 |        14 |          1 |
 | **TOTAL**                                      |   **79** |       **76** |     **152** |    **23** |     **19** |
-| (# nodes)                                      |    (539) |        (624) |      (6805) |     (213) |            |
+| (# nodes)                                      |    (539) |        (624) |      (6838) |     (213) |            |
 
 After lowering degree to 8:
 
@@ -61,7 +61,7 @@ After lowering degree to 8:
 | [U32Table](u32-table.md)                       |        1 |           18 |          24 |         2 |
 | [Grand Cross-Table Argument](table-linking.md) |        0 |            0 |           0 |        14 |
 | **TOTAL**                                      |   **79** |       **80** |     **279** |    **23** |
-| (# nodes)                                      |    (539) |        (635) |      (7079) |     (213) |
+| (# nodes)                                      |    (539) |        (635) |      (7112) |     (213) |
 
 After lowering degree to 4:
 
@@ -78,7 +78,7 @@ After lowering degree to 4:
 | [U32Table](u32-table.md)                       |        1 |           26 |          34 |         2 |
 | [Grand Cross-Table Argument](table-linking.md) |        0 |            0 |           0 |        14 |
 | **TOTAL**                                      |   **81** |       **94** |     **403** |    **23** |
-| (# nodes)                                      |    (543) |        (676) |      (7380) |     (213) |
+| (# nodes)                                      |    (543) |        (676) |      (7413) |     (213) |
 <!-- auto-gen info stop constraints_overview -->
 
 
@@ -90,8 +90,8 @@ In order to gauge the runtime cost for this step, the following table provides e
 <!-- auto-gen info start tasm_air_evaluation_cost -->
 | Type         | Processor | Op Stack |   RAM |
 |:-------------|----------:|---------:|------:|
-| static       |     33898 |    62501 | 24939 |
-| dynamic      |     45475 |    70223 | 28798 |
+| static       |     34042 |    62785 | 25050 |
+| dynamic      |     45619 |    70507 | 28909 |
 <!-- auto-gen info stop tasm_air_evaluation_cost -->
 
 ## Opcode Pressure

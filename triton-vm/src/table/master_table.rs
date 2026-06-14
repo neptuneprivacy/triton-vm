@@ -2358,9 +2358,9 @@ mod tests {
         // evaluate polynomial in pseudorandom indeterminate
         let value = polynomial.evaluate(rng.random::<XFieldElement>());
         let expected = xfe!([
-            13257098705299949625_u64,
-            9759349351710426479_u64,
-            5859601927182864149_u64,
+            3565718997134816715_u64,
+            13597710965385471499_u64,
+            13353200776303289807_u64,
         ]);
         assert_eq!(
             expected, value,
